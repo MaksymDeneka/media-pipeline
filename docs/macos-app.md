@@ -6,7 +6,7 @@ conversion, archiving, and uploads. PowerShell is not part of the Mac runtime.
 
 ## What is included
 
-- Native Activity, Saved Media, Uploads, Presets, and Settings views
+- Native Activity, Saved Media, Profiles, Uploads, Presets, and Settings views
 - Menu bar status, live progress, pause, restart, logs, and quick access to the main window
 - Apple VideoToolbox detection with libx264 fallback
 - Failure notifications through macOS Notification Center
@@ -79,6 +79,14 @@ Already queued runs keep their own source copies and continue independently.
 Requests wait in `<workspace>/<preset>/requests` under the pipeline root. Pausing or stopping
 keeps unfinished requests for the next run. Failed requests retain their source and copy count
 in `requests-failed`; Retry in Activity queues them again with that amount.
+
+## Profile pairs
+
+In **Profiles**, click **Add Pair…**, give the pair a name, and pick an avatar and banner
+from Saved Media. The preview shows a wide cover with a round avatar over its lower-left edge.
+Command-click either image to make one fresh copy with the selected preset and workspace.
+When processing finishes, paste the file from the clipboard. Use the pair's menu to rename
+it, change an image, or remove the pair.
 
 ## Build the app on the Mac
 

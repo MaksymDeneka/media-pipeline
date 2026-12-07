@@ -33,6 +33,7 @@ struct SavedMediaSelfTest {
         check(reloaded.items.count == 2, "library survives reload and source removal")
         check(reloaded.collections.contains(tab) && reloaded.items(in: tab.id).count == 1, "tabs and membership survive reload")
         let saved = reloaded.items(in: SavedMediaCollection.library.id)[0]
+        try testProfilePairs(root: root, library: reloaded, avatar: saved, banner: reloaded.items(in: tab.id)[0])
         check(saved.name == "My photo.JPG" && saved.isImage, "preserves source name and media kind")
         check(try Data(contentsOf: reloaded.sourceURL(for: saved)) == original, "preserves original bytes")
         try reloaded.move(saved, to: tab.id)
@@ -80,6 +81,37 @@ struct SavedMediaSelfTest {
             "--copies", "3", "--preset", "bulk", "--workspace", "LC",
         ], "submits exact count, scope, and paths with spaces to the worker")
         print("SAVED MEDIA SELF-TEST OK")
+    }
+
+    @MainActor
+    static func testProfilePairs(root: URL, library: SavedMediaStore, avatar: SavedMedia, banner: SavedMedia) throws {
+        let file = root.appendingPathComponent("profile-pairs.json")
+        let store = ProfilePairStore(file: file)
+        check(store.pairs.isEmpty && store.loadError == nil, "starts with no profile pairs")
+        let pair = ProfilePair(id: UUID(), name: "Personal", avatarID: avatar.id, bannerID: banner.id)
+        try store.save(pair)
+        let reopened = ProfilePairStore(file: file)
+        check(reopened.pairs == [pair], "keeps the selected avatar and banner after reload even with identical filenames")
+
+        let edited = ProfilePair(id: pair.id, name: "Work", avatarID: banner.id, bannerID: avatar.id)
+        try reopened.save(edited)
+        check(ProfilePairStore(file: file).pairs == [edited], "editing updates the existing pair")
+        try reopened.remove(edited)
+        check(ProfilePairStore(file: file).pairs.isEmpty, "removing a pair persists")
+        check(Set(library.items.map(\.id)) == [avatar.id, banner.id] && [avatar, banner].allSatisfy {
+            FileManager.default.isReadableFile(atPath: library.sourceURL(for: $0).path)
+        }, "removing a pair leaves both originals available")
+
+        let unreadable = Data("invalid profile pairs".utf8)
+        try unreadable.write(to: file)
+        let damaged = ProfilePairStore(file: file)
+        check(damaged.loadError != nil, "reports unreadable profile pairs")
+        do {
+            try damaged.save(pair)
+            fatalError("Overwrote unreadable profile pairs")
+        } catch {
+            check(try Data(contentsOf: file) == unreadable, "preserves unreadable profile data")
+        }
     }
 
     @MainActor

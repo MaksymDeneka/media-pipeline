@@ -15,6 +15,7 @@ struct RootView: View {
                 }
                 Section("Configure") {
                     sidebarRow(.savedMedia)
+                    sidebarRow(.profiles)
                     sidebarRow(.presets)
                     sidebarRow(.settings)
                 }
@@ -29,6 +30,8 @@ struct RootView: View {
                 ActivityView()
             case .savedMedia:
                 SavedMediaView(store: model.savedMedia, configuration: model.configuration)
+            case .profiles:
+                ProfilesView(store: model.profilePairs, media: model.savedMedia, configuration: model.configuration)
             case .uploads:
                 UploadsView()
             case .presets:

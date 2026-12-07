@@ -35,6 +35,7 @@ final class AppModel: ObservableObject {
     let activity: ActivityStore
     let uploads: UploadStore
     let savedMedia: SavedMediaStore
+    let profilePairs: ProfilePairStore
     let loginItem = LoginItemController()
     let notifications = NotificationController()
 
@@ -65,6 +66,9 @@ final class AppModel: ObservableObject {
             self.uploads = uploads
             self.savedMedia = try SavedMediaStore(
                 directory: paths.applicationSupport.appendingPathComponent("saved-media", isDirectory: true)
+            )
+            self.profilePairs = ProfilePairStore(
+                file: paths.applicationSupport.appendingPathComponent("profile-pairs.json")
             )
             activePipelineRoot = configuration.pipelineRoot
 
@@ -295,6 +299,15 @@ final class AppModel: ObservableObject {
                 errorMessage = error.localizedDescription
             }
         }
+    }
+
+    var canQuickCopySavedMedia: Bool {
+        !savedMedia.isBusy && !workerBusy && savedMediaCopy?.status.isPreparing != true
+    }
+
+    func makeOneAndCopy(_ item: SavedMedia, preset: String, workspace: String) async {
+        guard canQuickCopySavedMedia else { return }
+        await queueSavedMedia(item, copies: 1, preset: preset, workspace: workspace, copyToClipboard: true)
     }
 
     private func followSavedMediaCopy(_ id: String, pipelineRoot: URL, clipboardVersion: Int) {

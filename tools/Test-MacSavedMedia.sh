@@ -14,6 +14,7 @@ swiftc -parse-as-library -swift-version 5 -j "${HEATUP_LOCAL_TEST_WORKERS:-2}" -
     "$repo_root/macos-app/Sources/MediaPipelineMac/Models.swift" \
     "$repo_root/macos-app/Sources/MediaPipelineMac/WorkerClient.swift" \
     "$repo_root/macos-app/Sources/MediaPipelineMac/SavedMediaStore.swift" \
+    "$repo_root/macos-app/Sources/MediaPipelineMac/ProfilePairStore.swift" \
     "$repo_root/macos-app/Sources/MediaPipelineMac/MediaThumbnail.swift" \
     "$repo_root/macos-app/Sources/MediaPipelineMac/ConfigurationStore.swift" \
     "$repo_root/macos-app/Sources/MediaPipelineMac/AppPaths.swift" \

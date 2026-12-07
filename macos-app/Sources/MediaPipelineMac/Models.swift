@@ -3,6 +3,7 @@ import Foundation
 enum AppSection: String, CaseIterable, Identifiable {
     case activity
     case savedMedia
+    case profiles
     case uploads
     case presets
     case settings
@@ -13,6 +14,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .activity: "Activity"
         case .savedMedia: "Saved Media"
+        case .profiles: "Profiles"
         case .uploads: "Uploads"
         case .presets: "Presets"
         case .settings: "Settings"
@@ -23,6 +25,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .activity: "chart.bar.xaxis"
         case .savedMedia: "photo.on.rectangle.angled"
+        case .profiles: "person.crop.rectangle"
         case .uploads: "arrow.up.circle"
         case .presets: "slider.horizontal.3"
         case .settings: "gearshape"
