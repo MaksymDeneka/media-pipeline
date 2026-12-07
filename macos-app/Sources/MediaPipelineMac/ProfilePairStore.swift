@@ -1,11 +1,22 @@
 import Combine
 import Foundation
 
+enum ProfileImageRole: String {
+    case avatar = "Avatar"
+    case banner = "Banner"
+}
+
+struct ProfileImageSelection: Equatable {
+    let pairID: UUID
+    let role: ProfileImageRole
+}
+
 struct ProfilePair: Codable, Identifiable, Equatable {
     let id: UUID
     let name: String
     let avatarID: UUID
     let bannerID: UUID
+    var collectionID: UUID? = nil
 }
 
 @MainActor
@@ -22,6 +33,14 @@ final class ProfilePairStore: ObservableObject {
             // A new library has no pairs yet.
         } catch {
             loadError = "Could not read profile pairs. \(error.localizedDescription)"
+        }
+    }
+
+    func pairs(in collectionID: UUID, collections: [SavedMediaCollection]) -> [ProfilePair] {
+        let knownIDs = Set(collections.map(\.id))
+        return pairs.filter { pair in
+            let id = pair.collectionID.flatMap { knownIDs.contains($0) ? $0 : nil }
+            return (id ?? SavedMediaCollection.library.id) == collectionID
         }
     }
 

@@ -1,15 +1,51 @@
 import AppKit
+import QuickLook
 import SwiftUI
 
 struct ProfilesView: View {
+    private enum Layout: String {
+        case tiles, list, cards
+    }
+
+    private enum SortOrder: String, CaseIterable {
+        case newest = "Newest first"
+        case oldest = "Oldest first"
+        case nameAscending = "Name (A–Z)"
+        case nameDescending = "Name (Z–A)"
+
+        func sort(_ pairs: [ProfilePair]) -> [ProfilePair] {
+            switch self {
+            case .newest: pairs
+            case .oldest: Array(pairs.reversed())
+            case .nameAscending: pairs.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            case .nameDescending: pairs.sorted { $0.name.localizedStandardCompare($1.name) == .orderedDescending }
+            }
+        }
+    }
+
     @EnvironmentObject private var model: AppModel
     @ObservedObject var store: ProfilePairStore
     @ObservedObject var media: SavedMediaStore
     @ObservedObject var configuration: ConfigurationStore
     @AppStorage("profilesWorkspace") private var workspace = "LC"
     @AppStorage("profilesPreset") private var preset = "image-clean"
+    @AppStorage("profilesTab") private var tabID = SavedMediaCollection.library.id.uuidString
+    @AppStorage("profilesLayout") private var layout = Layout.tiles
+    @AppStorage("profilesSortOrder") private var sortOrder = SortOrder.newest
     @State private var draft: ProfilePairDraft?
     @State private var pairToRemove: ProfilePair?
+    @State private var search = ""
+    @FocusState private var isSearching: Bool
+    @State private var showsTabEditor = false
+    @State private var selectedPairID: UUID?
+    @State private var selectedRole = ProfileImageRole.avatar
+    @State private var previewURL: URL?
+
+    private var activeTab: SavedMediaCollection {
+        media.collections.first { $0.id.uuidString == tabID }
+            ?? media.collections.first { $0.id == SavedMediaCollection.library.id }
+            ?? .library
+    }
 
     private var canCopy: Bool {
         configuration.workspaces.contains(workspace)
@@ -21,48 +57,56 @@ struct ProfilesView: View {
     var body: some View {
         let images = media.items.filter(\.isImage)
         let imageByID = Dictionary(uniqueKeysWithValues: images.map { ($0.id, $0) })
+        let tab = activeTab
+        let tabPairs = store.pairs(in: tab.id, collections: media.collections)
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pairs = sortOrder.sort(tabPairs.filter {
+            query.isEmpty || $0.name.localizedStandardContains(query)
+                || imageByID[$0.avatarID]?.name.localizedStandardContains(query) == true
+                || imageByID[$0.bannerID]?.name.localizedStandardContains(query) == true
+        })
         VStack(alignment: .leading, spacing: 0) {
             toolbar(canAdd: !images.isEmpty && store.loadError == nil)
             Divider()
+            browserToolbar
+            Divider()
+            SavedMediaTabBar(
+                store: media, profiles: store, isEditing: $showsTabEditor,
+                activeTab: tab, selectTab: selectTab
+            )
+            Divider()
             if let error = store.loadError {
                 emptyState("Profile pairs unavailable", detail: error, symbol: "exclamationmark.circle")
-            } else if store.pairs.isEmpty {
+            } else if tabPairs.isEmpty {
                 emptyState(
-                    "No profile pairs yet",
+                    "No profile pairs in \(tab.name)",
                     detail: images.isEmpty
                         ? "Save images in Saved Media to use as avatars and banners."
                         : "Add a pair using images from Saved Media.",
                     symbol: "person.crop.rectangle"
                 )
+            } else if pairs.isEmpty {
+                VStack(spacing: 10) {
+                    Text("No matching profile pairs").font(.headline)
+                    Button("Clear Search") { search = "" }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 18) {
-                        ForEach(store.pairs) { pair in
-                            pairCard(pair, avatar: imageByID[pair.avatarID], banner: imageByID[pair.bannerID])
-                        }
-                    }
-                    .frame(maxWidth: 650)
-                    .padding(22)
-                    .frame(maxWidth: .infinity)
+                pairBrowser(pairs, images: imageByID).id(tab.id)
+                if let pair = pairs.first(where: { $0.id == selectedPairID }) {
+                    Divider()
+                    selectionControls(pair, images: imageByID)
                 }
-            }
-            if let copy = model.savedMediaCopy,
-               let item = imageByID[copy.itemID],
-               store.pairs.contains(where: { $0.avatarID == item.id || $0.bannerID == item.id }) {
-                Divider()
-                HStack(spacing: 8) {
-                    Text(item.name).lineLimit(1).truncationMode(.middle)
-                    SavedMediaCopyBadge(itemID: item.id)
-                    Spacer(minLength: 0)
-                }
-                .font(.caption)
-                .padding(.horizontal, 22)
-                .padding(.vertical, 6)
             }
         }
         .navigationTitle("Profiles")
-        .onAppear(perform: repairCopyOptions)
+        .onAppear {
+            repairCopyOptions()
+            repairSelection(in: pairs)
+        }
+        .onChange(of: pairs) { repairSelection(in: $0) }
         .onChange(of: configuration.enabledPresetNames) { _ in repairCopyOptions() }
+        .quickLookPreview($previewURL)
         .sheet(item: $draft) { pair in
             ProfilePairEditor(draft: pair, media: media, store: store)
         }
@@ -92,21 +136,247 @@ struct ProfilesView: View {
                 }
                 .fixedSize(horizontal: true, vertical: false)
                 Spacer()
-                Button {
-                    draft = ProfilePairDraft()
-                } label: {
-                    Label("Add Pair…", systemImage: "plus")
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(!canAdd)
+                Button("Add Pair…") { draft = ProfilePairDraft(collectionID: activeTab.id) }
+                    .disabled(!canAdd)
             }
-            Text(configuration.hasUnsavedChanges
-                 ? "Save your changes in Presets or Settings to make copies."
-                 : "⌘-click an avatar or banner to make a fresh copy and put it on the clipboard.")
-                .font(.caption).foregroundStyle(.secondary)
+            if configuration.hasUnsavedChanges {
+                Text("Save changes to make copies.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 14)
+    }
+
+    private var browserToolbar: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                TextField("Search profiles", text: $search)
+                    .textFieldStyle(.plain)
+                    .focused($isSearching)
+                if !search.isEmpty {
+                    Button { search = "" } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear search")
+                }
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 25)
+            .frame(minWidth: 145, maxWidth: 235)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+            Spacer(minLength: 0)
+            Picker("Sort by", selection: $sortOrder) {
+                ForEach(SortOrder.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .fixedSize()
+            Picker("Layout", selection: $layout) {
+                Label("Tiles", systemImage: "square.grid.2x2").tag(Layout.tiles)
+                Label("List", systemImage: "list.bullet").tag(Layout.list)
+                Label("Cards", systemImage: "person.crop.rectangle").tag(Layout.cards)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 10)
+    }
+
+    private func pairBrowser(_ pairs: [ProfilePair], images: [UUID: SavedMedia]) -> some View {
+        ScrollViewReader { proxy in
+            Group {
+                switch layout {
+                case .tiles:
+                    ScrollView {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 195), spacing: 14)], spacing: 14) {
+                            ForEach(pairs) { pair in pairCard(pair, images: images, compact: true) }
+                        }
+                        .padding(22)
+                    }
+                case .list:
+                    List(selection: $selectedPairID) {
+                        ForEach(pairs) { pair in
+                            pairRow(pair, images: images).tag(pair.id)
+                        }
+                    }
+                case .cards:
+                    ScrollView {
+                        LazyVStack(spacing: 18) {
+                            ForEach(pairs) { pair in pairCard(pair, images: images, compact: false) }
+                        }
+                        .frame(maxWidth: 650)
+                        .padding(22)
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            .onChange(of: layout) { _ in
+                if let selectedPairID { proxy.scrollTo(selectedPairID) }
+            }
+        }
+    }
+
+    private func pairCard(_ pair: ProfilePair, images: [UUID: SavedMedia], compact: Bool) -> some View {
+        let isSelected = selectedPairID == pair.id
+        let outline = RoundedRectangle(cornerRadius: 10)
+        return VStack(alignment: .leading, spacing: 0) {
+            ProfileHeader(avatarDiameter: compact ? 46 : 94) {
+                imageButton(.banner, pair: pair, item: images[pair.bannerID], displayWidth: compact ? 320 : nil)
+            } avatar: {
+                imageButton(.avatar, pair: pair, item: images[pair.avatarID], displayWidth: compact ? 92 : nil)
+            }
+            .overlay(alignment: .bottomTrailing) {
+                copyBadge(for: pair).padding(.trailing, 7).padding(.bottom, 4)
+            }
+            HStack(spacing: 8) {
+                Button {
+                    select(pair)
+                } label: {
+                    Text(pair.name)
+                        .font(compact ? .body : .title2.bold())
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(pair.name)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                pairMenu(pair)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, compact ? 6 : 10)
+        }
+        .background(isSelected ? Color.accentColor.opacity(0.17) : profileBackground, in: outline)
+        .clipShape(outline)
+        .overlay {
+            outline.strokeBorder(isSelected ? Color.accentColor : Color.primary.opacity(0.12), lineWidth: isSelected ? 2 : 1)
+                .allowsHitTesting(false)
+        }
+        .contextMenu { pairActions(pair) }
+    }
+
+    private func pairRow(_ pair: ProfilePair, images: [UUID: SavedMedia]) -> some View {
+        HStack(spacing: 10) {
+            imageButton(.avatar, pair: pair, item: images[pair.avatarID], displayWidth: 80)
+                .frame(width: 38, height: 38)
+                .clipShape(Circle())
+            imageButton(.banner, pair: pair, item: images[pair.bannerID], displayWidth: 192)
+                .frame(width: 113, height: 38)
+                .clipShape(RoundedRectangle(cornerRadius: 5))
+            Text(pair.name).lineLimit(1).help(pair.name)
+            Spacer(minLength: 8)
+            copyBadge(for: pair)
+            pairMenu(pair)
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+        .contextMenu { pairActions(pair) }
+    }
+
+    @ViewBuilder
+    private func imageButton(_ role: ProfileImageRole, pair: ProfilePair, item: SavedMedia?, displayWidth: CGFloat?) -> some View {
+        if let item {
+            let source = ProfileImageSelection(pairID: pair.id, role: role)
+            let output = model.savedMediaCopy?.readyFile(for: source, itemID: item.id)
+            let image = Button { select(pair, role: role) } label: {
+                MediaThumbnail(
+                    url: media.sourceURL(for: item), isImage: true, size: role.thumbnailSize, displayWidth: displayWidth
+                )
+                .contentShape(role.shape)
+                .accessibilityHidden(true)
+            }
+            .buttonStyle(.plain)
+            .savedMediaQuickCopy(help: output == nil ? "Command-click to make and copy one" : "Drag the processed copy") {
+                copy(item, in: pair, role: role)
+            }
+            .accessibilityLabel(role.rawValue)
+            .accessibilityValue(item.name)
+            .accessibilityAddTraits(selectedPairID == pair.id && selectedRole == role ? .isSelected : [])
+            if let output {
+                image
+                    .overlay {
+                        role.shape.stroke(.green, lineWidth: 4)
+                            .clipShape(role.shape)
+                            .allowsHitTesting(false)
+                    }
+                    .contentShape(role.shape)
+                    .onDrag { NSItemProvider(object: output as NSURL) }
+            } else {
+                image
+            }
+        } else {
+            Image(systemName: role.symbol)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.primary.opacity(0.08))
+                .accessibilityLabel("\(role.rawValue) removed")
+                .help("Edit this pair to choose a replacement from Saved Media.")
+        }
+    }
+
+    @ViewBuilder
+    private func copyBadge(for pair: ProfilePair) -> some View {
+        if let copy = model.savedMediaCopy, let source = copy.profileImage,
+           source.pairID == pair.id, copy.itemID == pair.imageID(for: source.role) {
+            SavedMediaCopyBadge(itemID: copy.itemID)
+        }
+    }
+
+    private func pairMenu(_ pair: ProfilePair) -> some View {
+        Menu {
+            pairActions(pair)
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .accessibilityLabel("Actions for \(pair.name)")
+    }
+
+    @ViewBuilder
+    private func pairActions(_ pair: ProfilePair) -> some View {
+        Button("Edit Pair…") { draft = ProfilePairDraft(pair) }
+        Menu("Move to Tab") {
+            ForEach(media.collections.filter { $0.id != activeTab.id }) { tab in
+                Button(tab.name) {
+                    var moved = pair
+                    moved.collectionID = tab.id
+                    do { try store.save(moved) }
+                    catch { model.errorMessage = error.localizedDescription }
+                }
+            }
+        }
+        .disabled(media.collections.count < 2)
+        Button("Remove Pair…", role: .destructive) { pairToRemove = pair }
+    }
+
+    private func selectionControls(_ pair: ProfilePair, images: [UUID: SavedMedia]) -> some View {
+        let item = images[pair.imageID(for: selectedRole)]
+        return HStack(spacing: 8) {
+            Text(item?.name ?? "\(selectedRole.rawValue) removed")
+                .font(.headline).lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 8)
+            Button("Make One & Copy") {
+                if let item { copy(item, in: pair, role: selectedRole) }
+            }
+            .keyboardShortcut(.return, modifiers: .option)
+            .help("Command-click any item, or press Option-Return for the selection")
+            .disabled(!canCopy || item == nil)
+            Button("Preview") {
+                if let item { previewURL = media.sourceURL(for: item) }
+            }
+            .keyboardShortcut(!isSearching && draft == nil && !showsTabEditor && pairToRemove == nil
+                              ? KeyboardShortcut(.space, modifiers: []) : nil)
+            .help("Quick Look (Space)")
+            .disabled(item == nil)
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 12)
     }
 
     private func emptyState(_ title: String, detail: String, symbol: String) -> some View {
@@ -123,67 +393,34 @@ struct ProfilesView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func pairCard(_ pair: ProfilePair, avatar: SavedMedia?, banner: SavedMedia?) -> some View {
-        let outline = RoundedRectangle(cornerRadius: 12)
-        return VStack(alignment: .leading, spacing: 7) {
-            ProfileHeader(avatarDiameter: 94) {
-                copyPreview(.banner, item: banner)
-            } avatar: {
-                copyPreview(.avatar, item: avatar)
-            }
-            HStack(spacing: 8) {
-                Text(pair.name).font(.title2.bold()).lineLimit(1).help(pair.name)
-                Spacer(minLength: 4)
-                copyButton(.avatar, item: avatar)
-                copyButton(.banner, item: banner)
-                Menu {
-                    Button("Edit Pair…") { draft = ProfilePairDraft(pair) }
-                    Button("Remove Pair…", role: .destructive) { pairToRemove = pair }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .accessibilityLabel("Actions for \(pair.name)")
-            }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 13)
-        }
-        .background(profileBackground, in: outline)
-        .clipShape(outline)
-        .overlay { outline.strokeBorder(Color.primary.opacity(0.12)).allowsHitTesting(false) }
+    private func selectTab(_ id: UUID) {
+        guard id.uuidString != tabID else { return }
+        tabID = id.uuidString
+        search = ""
+        selectedPairID = nil
     }
 
-    @ViewBuilder
-    private func copyPreview(_ role: ProfileImageRole, item: SavedMedia?) -> some View {
-        if let item {
-            MediaThumbnail(url: media.sourceURL(for: item), isImage: true, size: role.thumbnailSize)
-                .contentShape(role.shape)
-                .gesture(TapGesture().modifiers(.command).onEnded { copy(item) })
-                .help("Command-click to make a fresh copy of \(item.name)")
-                .accessibilityHidden(true)
-        } else {
-            missingPreview(role, label: "Image removed")
-                .help("Edit this pair to choose a replacement from Saved Media.")
-        }
+    private func select(_ pair: ProfilePair, role: ProfileImageRole? = nil) {
+        selectedPairID = pair.id
+        if let role { selectedRole = role }
+        isSearching = false
     }
 
-    private func copyButton(_ role: ProfileImageRole, item: SavedMedia?) -> some View {
-        Button {
-            if let item { copy(item) }
-        } label: {
-            Text("Copy \(role.rawValue)")
-        }
-        .disabled(item == nil || !canCopy)
-        .fixedSize()
-        .help(item.map { "Make a fresh copy of \($0.name)" } ?? "Choose a replacement in Edit Pair")
-    }
-
-    private func copy(_ item: SavedMedia) {
-        guard canCopy else { return }
+    private func copy(_ item: SavedMedia, in pair: ProfilePair, role: ProfileImageRole) {
+        select(pair, role: role)
         let requestedPreset = preset
         let requestedWorkspace = workspace
-        Task { await model.makeOneAndCopy(item, preset: requestedPreset, workspace: requestedWorkspace) }
+        let source = ProfileImageSelection(pairID: pair.id, role: role)
+        Task {
+            guard canCopy else { return }
+            await model.makeOneAndCopy(item, preset: requestedPreset, workspace: requestedWorkspace, profileImage: source)
+        }
+    }
+
+    private func repairSelection(in pairs: [ProfilePair]) {
+        if !pairs.contains(where: { $0.id == selectedPairID }) {
+            selectedPairID = pairs.first?.id
+        }
     }
 
     private func repairCopyOptions() {
@@ -192,10 +429,13 @@ struct ProfilesView: View {
     }
 }
 
-private enum ProfileImageRole: String {
-    case avatar = "Avatar"
-    case banner = "Banner"
+private extension ProfilePair {
+    func imageID(for role: ProfileImageRole) -> UUID {
+        role == .avatar ? avatarID : bannerID
+    }
+}
 
+private extension ProfileImageRole {
     var symbol: String { self == .avatar ? "person.crop.square" : "photo" }
     var shape: AnyShape { self == .avatar ? AnyShape(Circle()) : AnyShape(Rectangle()) }
     var thumbnailSize: MediaThumbnail.Size { self == .avatar ? .profileAvatar : .profileBanner }
@@ -229,13 +469,15 @@ private struct ProfilePairDraft: Identifiable {
     var avatarID: UUID?
     var bannerID: UUID?
     let isNew: Bool
+    let collectionID: UUID?
 
-    init(_ pair: ProfilePair? = nil) {
+    init(_ pair: ProfilePair? = nil, collectionID: UUID? = nil) {
         id = pair?.id ?? UUID()
         name = pair?.name ?? ""
         avatarID = pair?.avatarID
         bannerID = pair?.bannerID
         isNew = pair == nil
+        self.collectionID = pair?.collectionID ?? collectionID
     }
 }
 
@@ -291,7 +533,10 @@ private struct ProfilePairEditor: View {
                 Button("Save Pair") {
                     guard let avatar, let banner else { return }
                     do {
-                        try store.save(ProfilePair(id: draft.id, name: name, avatarID: avatar.id, bannerID: banner.id))
+                        try store.save(ProfilePair(
+                            id: draft.id, name: name, avatarID: avatar.id, bannerID: banner.id,
+                            collectionID: draft.collectionID
+                        ))
                         dismiss()
                     } catch { self.error = error.localizedDescription }
                 }

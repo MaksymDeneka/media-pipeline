@@ -17,6 +17,12 @@ enum SavedMediaCopyStatus {
 struct SavedMediaCopy {
     let itemID: UUID
     var status: SavedMediaCopyStatus
+    let profileImage: ProfileImageSelection?
+
+    func readyFile(for image: ProfileImageSelection, itemID: UUID) -> URL? {
+        guard profileImage == image, self.itemID == itemID, case .ready(let url, _) = status else { return nil }
+        return url
+    }
 }
 
 @MainActor
@@ -255,13 +261,16 @@ final class AppModel: ObservableObject {
     }
 
     func queueSavedMedia(
-        _ item: SavedMedia, copies: Int, preset: String, workspace: String, copyToClipboard: Bool = false
+        _ item: SavedMedia, copies: Int, preset: String, workspace: String, copyToClipboard: Bool = false,
+        profileImage: ProfileImageSelection? = nil
     ) async {
         guard !workerBusy, !copyToClipboard || savedMediaCopy?.status.isPreparing != true else { return }
         let clipboardVersion = copyToClipboard ? clipboard.changeCount : nil
         let pipelineRoot = activePipelineRoot
         if copyToClipboard {
-            savedMediaCopy = SavedMediaCopy(itemID: item.id, status: .preparing(preset: preset, workspace: workspace))
+            savedMediaCopy = SavedMediaCopy(
+                itemID: item.id, status: .preparing(preset: preset, workspace: workspace), profileImage: profileImage
+            )
         }
         workerBusy = true
         defer { workerBusy = false }
@@ -305,9 +314,13 @@ final class AppModel: ObservableObject {
         !savedMedia.isBusy && !workerBusy && savedMediaCopy?.status.isPreparing != true
     }
 
-    func makeOneAndCopy(_ item: SavedMedia, preset: String, workspace: String) async {
+    func makeOneAndCopy(
+        _ item: SavedMedia, preset: String, workspace: String, profileImage: ProfileImageSelection? = nil
+    ) async {
         guard canQuickCopySavedMedia else { return }
-        await queueSavedMedia(item, copies: 1, preset: preset, workspace: workspace, copyToClipboard: true)
+        await queueSavedMedia(
+            item, copies: 1, preset: preset, workspace: workspace, copyToClipboard: true, profileImage: profileImage
+        )
     }
 
     private func followSavedMediaCopy(_ id: String, pipelineRoot: URL, clipboardVersion: Int) {

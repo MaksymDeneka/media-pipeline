@@ -84,10 +84,14 @@ in `requests-failed`; Retry in Activity queues them again with that amount.
 ## Profile pairs
 
 In **Profiles**, click **Add Pair…**, give the pair a name, and pick an avatar and banner
-from Saved Media. The preview shows a wide cover with a round avatar over its lower-left edge.
-Command-click either image to make one fresh copy with the selected preset and workspace.
-When processing finishes, paste the file from the clipboard. Use the pair's menu to rename
-it, change an image, or remove the pair.
+from Saved Media. Use **Tiles**, **List**, or **Cards** to change the layout. Profiles uses the
+same tabs as Saved Media. Existing pairs start in **Library**. Use **Move to Tab** in the pair's
+menu to organize them.
+
+Select either image and press **Space** to open Quick Look. Command-click an image to make one
+fresh copy with the selected preset and workspace. When its outline turns green, drag the image
+into an upload area. You can also paste the processed file from the clipboard when the badge
+says **Copied**.
 
 ## Build the app on the Mac
 

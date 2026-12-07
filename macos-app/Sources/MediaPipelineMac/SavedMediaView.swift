@@ -63,9 +63,6 @@ struct SavedMediaView: View {
     @State private var search = ""
     @State private var mediaFilter = MediaFilter.all
     @State private var importNotice: String?
-    @State private var editingTab: SavedMediaCollection?
-    @State private var tabName = ""
-    @State private var tabError: String?
     @State private var showsTabEditor = false
     @AppStorage("savedMediaTab") private var tabID = SavedMediaCollection.library.id.uuidString
     @AppStorage("savedMediaLayout") private var layout = Layout.tiles
@@ -111,7 +108,10 @@ struct SavedMediaView: View {
             }
             libraryToolbar
             Divider()
-            tabBar
+            SavedMediaTabBar(
+                store: store, profiles: model.profilePairs, isEditing: $showsTabEditor,
+                activeTab: tab, selectTab: selectTab
+            )
             Divider()
             if tabItems.isEmpty {
                 VStack(spacing: 12) {
@@ -155,96 +155,6 @@ struct SavedMediaView: View {
         .onChange(of: items) { repairSelection(in: $0) }
         .onChange(of: configuration.presetOrder) { _ in repairCopyOptions() }
         .quickLookPreview($previewURL)
-        .sheet(isPresented: $showsTabEditor) { tabEditor }
-    }
-
-    private var tabBar: some View {
-        HStack(spacing: 10) {
-            ViewThatFits(in: .horizontal) {
-                tabButtons.fixedSize(horizontal: true, vertical: false)
-                ScrollViewReader { proxy in
-                    ScrollView(.horizontal, showsIndicators: false) { tabButtons }
-                        .onChange(of: tabID) { proxy.scrollTo($0, anchor: .center) }
-                        .onAppear { proxy.scrollTo(activeTab.id.uuidString, anchor: .center) }
-                }
-            }
-            .frame(height: 24)
-            Button { editTab() } label: { Image(systemName: "plus") }
-                .accessibilityLabel("New tab")
-                .help("New tab")
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 7)
-    }
-
-    private var tabButtons: some View {
-        HStack(spacing: 6) {
-            ForEach(store.collections) { tab in
-                let isSelected = tab.id == activeTab.id
-                Button { selectTab(tab.id) } label: {
-                    Text(tab.name)
-                        .lineLimit(1)
-                        .fontWeight(isSelected ? .semibold : .regular)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 4)
-                        .frame(maxWidth: 180)
-                        .background(isSelected ? Color.accentColor.opacity(0.20) : Color.primary.opacity(0.06),
-                                    in: RoundedRectangle(cornerRadius: 5))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-                .help(tab.name)
-                .id(tab.id.uuidString)
-                .contextMenu {
-                    Button("Rename Tab…") { editTab(tab) }
-                    if tab.id != SavedMediaCollection.library.id {
-                        Button("Delete Empty Tab", role: .destructive) {
-                            do {
-                                try store.removeCollection(tab.id)
-                                if tabID == tab.id.uuidString { selectTab(SavedMediaCollection.library.id) }
-                            } catch { model.errorMessage = error.localizedDescription }
-                        }
-                        .disabled(!store.items(in: tab.id).isEmpty)
-                    }
-                }
-            }
-        }
-    }
-
-    private var tabEditor: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(editingTab == nil ? "New Tab" : "Rename Tab").font(.headline)
-            TextField("Tab name", text: $tabName).textFieldStyle(.roundedBorder)
-            if let tabError { Text(tabError).font(.caption).foregroundStyle(.red) }
-            HStack {
-                Spacer()
-                Button("Cancel") { showsTabEditor = false }.keyboardShortcut(.cancelAction)
-                Button(editingTab == nil ? "Create" : "Rename") {
-                    do {
-                        if let editingTab {
-                            try store.renameCollection(editingTab.id, to: tabName)
-                        } else {
-                            let tab = try store.createCollection(named: tabName)
-                            selectTab(tab.id)
-                        }
-                        showsTabEditor = false
-                    } catch { tabError = error.localizedDescription }
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(tabName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-        }
-        .padding(20)
-        .frame(width: 320)
-    }
-
-    private func editTab(_ tab: SavedMediaCollection? = nil) {
-        editingTab = tab
-        tabName = tab?.name ?? ""
-        tabError = nil
-        showsTabEditor = true
     }
 
     private func selectTab(_ id: UUID) {
@@ -325,8 +235,7 @@ struct SavedMediaView: View {
                             }
                             .padding(.vertical, 6)
                             .contentShape(Rectangle())
-                            .simultaneousGesture(quickCopyGesture(item))
-                            .help("Command-click to make and copy one")
+                            .savedMediaQuickCopy { makeOneAndCopy(item) }
                             .overlay(alignment: .trailing) {
                                 SavedMediaCopyBadge(itemID: item.id).padding(.trailing, 6)
                             }
@@ -363,8 +272,7 @@ struct SavedMediaView: View {
             .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .simultaneousGesture(quickCopyGesture(item))
-        .help("Command-click to make and copy one")
+        .savedMediaQuickCopy { makeOneAndCopy(item) }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .contextMenu { moveMenu(for: item) }
         .overlay(alignment: .topTrailing) {
@@ -372,10 +280,6 @@ struct SavedMediaView: View {
                 .padding(7)
                 .frame(height: MediaThumbnail.Size.tile.height, alignment: .bottomTrailing)
         }
-    }
-
-    private func quickCopyGesture(_ item: SavedMedia) -> some Gesture {
-        TapGesture().modifiers(.command).onEnded { makeOneAndCopy(item) }
     }
 
     private var canQuickCopy: Bool {
@@ -609,5 +513,12 @@ struct SavedMediaCopyBadge: View {
             $0.preset == preset && $0.workspace == workspace && $0.paused
         }) == true { return ("Paused", "Waiting for worker to resume…") }
         return ("Preparing…", "Preparing copy…")
+    }
+}
+
+extension View {
+    func savedMediaQuickCopy(help: String = "Command-click to make and copy one", _ action: @escaping () -> Void) -> some View {
+        simultaneousGesture(TapGesture().modifiers(.command).onEnded { action() })
+            .help(help)
     }
 }
