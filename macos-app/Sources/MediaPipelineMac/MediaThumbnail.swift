@@ -62,9 +62,31 @@ final class MediaThumbnailLoader {
 
 struct MediaThumbnail: View {
     enum Size {
-        case list, tile
+        case list, tile, profileAvatar, profileBanner
 
-        var height: CGFloat { self == .list ? 48 : 176 }
+        var height: CGFloat? {
+            switch self {
+            case .list: 48
+            case .tile: 176
+            case .profileAvatar, .profileBanner: nil
+            }
+        }
+
+        var pixelSize: CGFloat {
+            switch self {
+            case .list: 72
+            case .tile: 260
+            case .profileAvatar: 240
+            case .profileBanner: 640
+            }
+        }
+
+        var contentMode: ContentMode {
+            switch self {
+            case .list, .tile: .fit
+            case .profileAvatar, .profileBanner: .fill
+            }
+        }
     }
 
     let url: URL
@@ -74,24 +96,24 @@ struct MediaThumbnail: View {
     @State private var image: NSImage?
 
     var body: some View {
-        let maxPixelSize = size == .tile ? Int(260 * displayScale) : 144
+        let maxPixelSize = size == .list ? 144 : Int(size.pixelSize * displayScale)
         let request = MediaThumbnailLoader.Request(url: url, maxPixelSize: maxPixelSize)
-        ZStack {
-            Color.black.opacity(0.2)
-            if let image {
-                Image(nsImage: image).resizable().scaledToFit()
-            } else {
-                Image(systemName: isImage ? "photo" : "film")
-                    .font(size == .tile ? .largeTitle : .body)
-                    .foregroundStyle(.secondary)
+        Color.black.opacity(0.2)
+            .frame(width: size == .list ? 72 : nil, height: size.height)
+            .overlay {
+                if let image {
+                    Image(nsImage: image).resizable().aspectRatio(contentMode: size.contentMode)
+                } else {
+                    Image(systemName: isImage ? "photo" : "film")
+                        .font(size == .tile ? .largeTitle : .body)
+                        .foregroundStyle(.secondary)
+                }
             }
-        }
-        .frame(width: size == .list ? 72 : nil, height: size.height)
-        .clipShape(RoundedRectangle(cornerRadius: size == .list ? 5 : 0))
-        .accessibilityLabel(isImage ? "Image preview" : "Video preview")
-        .task(id: request) {
-            let thumbnail = await MediaThumbnailLoader.shared.image(for: url, maxPixelSize: maxPixelSize)
-            if !Task.isCancelled { image = thumbnail }
-        }
+            .clipShape(RoundedRectangle(cornerRadius: size == .list ? 5 : 0))
+            .accessibilityLabel(isImage ? "Image preview" : "Video preview")
+            .task(id: request) {
+                let thumbnail = await MediaThumbnailLoader.shared.image(for: url, maxPixelSize: maxPixelSize)
+                if !Task.isCancelled { image = thumbnail }
+            }
     }
 }

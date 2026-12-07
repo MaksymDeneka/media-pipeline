@@ -83,14 +83,7 @@ struct SavedMediaView: View {
         guard let count = Int(copiesText), (1...9999).contains(count) else { return nil }
         return count
     }
-    private var presetNames: [String] {
-        configuration.presetOrder.filter {
-            let value = configuration.presets[$0]?.first {
-                $0.key.caseInsensitiveCompare("Enabled") == .orderedSame
-            }?.value.lowercased() ?? "true"
-            return !["false", "0", "no", "off"].contains(value)
-        }
-    }
+    private var presetNames: [String] { configuration.enabledPresetNames }
 
     var body: some View {
         let tab = activeTab
@@ -335,7 +328,7 @@ struct SavedMediaView: View {
                             .simultaneousGesture(quickCopyGesture(item))
                             .help("Command-click to make and copy one")
                             .overlay(alignment: .trailing) {
-                                quickCopyBadge(for: item).padding(.trailing, 6)
+                                SavedMediaCopyBadge(itemID: item.id).padding(.trailing, 6)
                             }
                             .tag(item.id)
                             .contextMenu { moveMenu(for: item) }
@@ -375,7 +368,7 @@ struct SavedMediaView: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .contextMenu { moveMenu(for: item) }
         .overlay(alignment: .topTrailing) {
-            quickCopyBadge(for: item)
+            SavedMediaCopyBadge(itemID: item.id)
                 .padding(7)
                 .frame(height: MediaThumbnail.Size.tile.height, alignment: .bottomTrailing)
         }
@@ -387,7 +380,7 @@ struct SavedMediaView: View {
 
     private var canQuickCopy: Bool {
         configuration.workspaces.contains(workspace) && presetNames.contains(preset)
-            && !store.isBusy && !isQueueing && !model.workerBusy && model.savedMediaCopy?.status.isPreparing != true
+            && !isQueueing && model.canQuickCopySavedMedia
     }
 
     private func makeOneAndCopy(_ item: SavedMedia) {
@@ -396,9 +389,7 @@ struct SavedMediaView: View {
         let requestedPreset = preset
         let requestedWorkspace = workspace
         Task {
-            await model.queueSavedMedia(
-                item, copies: 1, preset: requestedPreset, workspace: requestedWorkspace, copyToClipboard: true
-            )
+            await model.makeOneAndCopy(item, preset: requestedPreset, workspace: requestedWorkspace)
         }
     }
 
@@ -495,62 +486,6 @@ struct SavedMediaView: View {
         .padding(.vertical, 12)
     }
 
-    @ViewBuilder
-    private func quickCopyBadge(for item: SavedMedia) -> some View {
-        if let copy = model.savedMediaCopy, copy.itemID == item.id {
-            HStack(spacing: 6) {
-                switch copy.status {
-                case .preparing(let preset, let workspace):
-                    ProgressView()
-                        .progressViewStyle(.linear)
-                        .controlSize(.small)
-                        .frame(width: 24)
-                        .accessibilityHidden(true)
-                    let progress = quickCopyProgress(preset: preset, workspace: workspace)
-                    Text(progress.title)
-                        .accessibilityLabel(progress.detail)
-                        .help(progress.detail)
-                case .ready(let url, let copied):
-                    Label(copied ? "Copied" : "Ready", systemImage: copied ? "checkmark" : "doc")
-                        .accessibilityLabel(copied ? "Copied to clipboard" : "Copy ready")
-                        .onDrag { NSItemProvider(object: url as NSURL) }
-                        .help("Drag the processed file into your composer")
-                    Button {
-                        model.copySavedMediaOutput(for: item.id)
-                    } label: {
-                        Image(systemName: "doc.on.doc")
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel(copied ? "Copy Again" : "Copy")
-                    .help(copied ? "Copy again" : "Copy to clipboard")
-                case .failed(let message):
-                    Label("Copy failed", systemImage: "exclamationmark.circle")
-                        .foregroundStyle(.red)
-                        .accessibilityHint(message)
-                        .help(message)
-                }
-            }
-            .font(.caption)
-            .lineLimit(1)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 5)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
-            .overlay {
-                RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(.primary.opacity(0.10))
-                    .allowsHitTesting(false)
-            }
-        }
-    }
-
-    private func quickCopyProgress(preset: String, workspace: String) -> (title: String, detail: String) {
-        if !model.workerRunning && !model.workerBusy { return ("Waiting", "Waiting for worker…") }
-        if model.status?.pausedAll == true || model.status?.lanes.contains(where: {
-            $0.preset == preset && $0.workspace == workspace && $0.paused
-        }) == true { return ("Paused", "Waiting for worker to resume…") }
-        return ("Preparing…", "Preparing copy…")
-    }
-
     private var feedback: String? {
         if copies == nil { return "Enter a whole number from 1 to 9999." }
         if presetNames.isEmpty { return "Enable a preset in Presets to make copies." }
@@ -614,5 +549,65 @@ struct SavedMediaView: View {
                 importNotice = duplicates == 0 ? nil : "Saved \(saved). \(skipped)"
             }
         }
+    }
+}
+
+struct SavedMediaCopyBadge: View {
+    @EnvironmentObject private var model: AppModel
+    let itemID: UUID
+
+    var body: some View {
+        if let copy = model.savedMediaCopy, copy.itemID == itemID {
+            HStack(spacing: 6) {
+                switch copy.status {
+                case .preparing(let preset, let workspace):
+                    ProgressView()
+                        .progressViewStyle(.linear)
+                        .controlSize(.small)
+                        .frame(width: 24)
+                        .accessibilityHidden(true)
+                    let progress = quickCopyProgress(preset: preset, workspace: workspace)
+                    Text(progress.title)
+                        .accessibilityLabel(progress.detail)
+                        .help(progress.detail)
+                case .ready(let url, let copied):
+                    Label(copied ? "Copied" : "Ready", systemImage: copied ? "checkmark" : "doc")
+                        .accessibilityLabel(copied ? "Copied to clipboard" : "Copy ready")
+                        .onDrag { NSItemProvider(object: url as NSURL) }
+                        .help("Drag the processed file into your composer")
+                    Button {
+                        model.copySavedMediaOutput(for: itemID)
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(copied ? "Copy Again" : "Copy")
+                    .help(copied ? "Copy again" : "Copy to clipboard")
+                case .failed(let message):
+                    Label("Copy failed", systemImage: "exclamationmark.circle")
+                        .foregroundStyle(.red)
+                        .accessibilityHint(message)
+                        .help(message)
+                }
+            }
+            .font(.caption)
+            .lineLimit(1)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 5)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+            .overlay {
+                RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(.primary.opacity(0.10))
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private func quickCopyProgress(preset: String, workspace: String) -> (title: String, detail: String) {
+        if !model.workerRunning && !model.workerBusy { return ("Waiting", "Waiting for worker…") }
+        if model.status?.pausedAll == true || model.status?.lanes.contains(where: {
+            $0.preset == preset && $0.workspace == workspace && $0.paused
+        }) == true { return ("Paused", "Waiting for worker to resume…") }
+        return ("Preparing…", "Preparing copy…")
     }
 }

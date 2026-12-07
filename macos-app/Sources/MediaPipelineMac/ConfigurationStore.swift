@@ -282,6 +282,13 @@ final class ConfigurationStore: ObservableObject {
 
     var workspaces: [String] { ["LC", "MD", "YL", "PL", "general"] }
 
+    var enabledPresetNames: [String] {
+        presetOrder.filter { name in
+            let enabled = value(in: presets[name] ?? [:], key: "Enabled")?.lowercased() ?? "true"
+            return !["false", "0", "no", "off"].contains(enabled)
+        }
+    }
+
     func load() throws {
         try installDefaultIfNeeded()
         document = IniDocument(contents: try String(contentsOf: configURL, encoding: .utf8))
