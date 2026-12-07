@@ -304,8 +304,14 @@ struct ProfilesView: View {
                             .clipShape(role.shape)
                             .allowsHitTesting(false)
                     }
-                    .contentShape(role.shape)
-                    .onDrag { NSItemProvider(object: output as NSURL) }
+                    .overlay {
+                        ProfileFileDragSource(
+                            file: output,
+                            isRound: role == .avatar,
+                            onSelect: { select(pair, role: role) },
+                            onCopy: { copy(item, in: pair, role: role) }
+                        )
+                    }
             } else {
                 image
             }
