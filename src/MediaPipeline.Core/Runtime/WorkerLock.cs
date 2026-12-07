@@ -13,14 +13,16 @@ public sealed class WorkerLock : IDisposable
 
     private WorkerLock(FileStream stream) => _stream = stream;
 
-    public static WorkerLock? TryAcquire(PipelinePaths paths)
+    public static WorkerLock? TryAcquire(PipelinePaths paths) => TryAcquire(paths.WorkerLockFile);
+
+    public static WorkerLock? TryAcquire(string lockPath)
     {
-        Directory.CreateDirectory(paths.Status);
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(lockPath))!);
 
         try
         {
             var stream = new FileStream(
-                paths.WorkerLockFile,
+                lockPath,
                 FileMode.OpenOrCreate,
                 FileAccess.ReadWrite,
                 FileShare.None);

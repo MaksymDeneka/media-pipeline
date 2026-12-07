@@ -16,7 +16,10 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
 plutil -lint "$app/Contents/Info.plist"
-test "$(/usr/libexec/PlistBuddy -c 'Print :NSServices:0:NSMessage' "$app/Contents/Info.plist")" = cleanMedia
+workflow="$app/Contents/Resources/Clean Media in Place.workflow/Contents"
+plutil -lint "$workflow/Info.plist" "$workflow/document.wflow"
+test "$(/usr/libexec/PlistBuddy -c 'Print :NSServices:0:NSMessage' "$workflow/Info.plist")" = runWorkflowAsService
+test "$(/usr/libexec/PlistBuddy -c 'Print :actions:0:action:ActionParameters:inputMethod' "$workflow/document.wflow")" = 1
 codesign --verify --deep --strict --verbose=2 "$app"
 test -x "$main"
 test -x "$worker"

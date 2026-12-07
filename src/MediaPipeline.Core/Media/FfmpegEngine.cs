@@ -13,6 +13,7 @@ public sealed record PreparedSource(
     string SourceHash)
 {
     public bool IsAudioWithCoverArt { get; init; }
+    public bool IsAnimatedImage { get; init; }
 }
 
 public sealed record CreatedVariant(
@@ -222,6 +223,7 @@ public sealed class FfmpegEngine(
             return new PreparedSource(sourcePath, normalizedPath ?? sourcePath, normalizedPath, detectedKind, sourceHash)
             {
                 IsAudioWithCoverArt = info.IsAudioWithCoverArt,
+                IsAnimatedImage = detectedKind == "image" && (info.FormatName == "apng" || info.FrameCount > 1),
             };
         }
         catch (OperationCanceledException exception) when (!outerToken.IsCancellationRequested)

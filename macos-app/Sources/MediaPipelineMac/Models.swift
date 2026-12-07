@@ -208,22 +208,6 @@ struct JobArchiveResult: Decodable {
     let missing: [String]
 }
 
-struct FinderMediaFailure: Decodable {
-    let path: String
-    let error: String
-}
-
-struct FinderMediaPlan: Decodable {
-    let files: [String]
-    let failures: [FinderMediaFailure]
-}
-
-struct FinderMediaResult: Decodable {
-    let cleaned: Int
-    let originalFolders: [String]
-    let failures: [FinderMediaFailure]
-}
-
 enum SettingKind: Equatable {
     case text
     case integer

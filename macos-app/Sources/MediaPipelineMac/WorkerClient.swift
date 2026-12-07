@@ -124,29 +124,6 @@ final class WorkerClient {
         ])
     }
 
-    func planMediaCleaning(selection: [String]) async throws -> FinderMediaPlan {
-        try await runMediaCleaning(selection: selection, apply: false)
-    }
-
-    func cleanMedia(files: [String]) async throws -> FinderMediaResult {
-        try await runMediaCleaning(selection: files, apply: true)
-    }
-
-    private func runMediaCleaning<Result: Decodable>(selection: [String], apply: Bool) async throws -> Result {
-        let selectionURL = temporaryOutputURL(extension: "json")
-        try JSONEncoder().encode(selection).write(to: selectionURL, options: .atomic)
-        defer { try? FileManager.default.removeItem(at: selectionURL) }
-
-        var arguments = ["clean-media", "--config", configURL.path, "--selection", selectionURL.path]
-        if apply { arguments.append("--apply") }
-        let result = try await run(arguments)
-        guard result.succeeded else {
-            let message = result.standardError.trimmingCharacters(in: .whitespacesAndNewlines)
-            throw WorkerClientError.commandFailed(message.isEmpty ? "Media cleaning was interrupted." : message)
-        }
-        return try JSONDecoder().decode(Result.self, from: Data(result.standardOutput.utf8))
-    }
-
     func archive(
         preset: String,
         workspace: String,

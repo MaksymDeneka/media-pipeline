@@ -65,6 +65,8 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources"
 cp "$binary_path/MediaPipelineMac" "$app/Contents/MacOS/MediaPipelineMac"
 cp "$worker_output/media-pipeline-worker" "$app/Contents/Helpers/media-pipeline-worker"
 cp "$package_dir/Resources/Info.plist" "$app/Contents/Info.plist"
+ditto "$package_dir/Resources/Clean Media in Place.workflow" \
+    "$app/Contents/Resources/Clean Media in Place.workflow"
 cp "$package_dir/Sources/MediaPipelineMac/Resources/default-config.ini" \
     "$app/Contents/Resources/default-config.ini"
 
