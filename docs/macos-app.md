@@ -29,6 +29,22 @@ BT.709 SDR before H.264 encoding. This prevents pale colors when a destination i
 HDR pixels as SDR. The worker prefers Homebrew's `ffmpeg-full`, which includes the required
 `zscale` and `tonemap` filters. `Install-MacDependencies.sh` installs it alongside regular FFmpeg.
 
+## Clean media in Finder
+
+Right-click a folder or selected files in Finder and choose **Services → Clean Media in Place**.
+Confirm once to run **Image Clean** on supported images and **Video Clean** on supported videos.
+Folders contribute their visible files at the top level. The action uses the preset settings
+saved in Media Pipeline, including when a preset's folder watcher is disabled.
+
+The cleaned files keep their names when the format stays the same. If the preset changes the
+format, the file keeps its base name and gets the new extension, such as `clip.mov` becoming
+`clip.mp4`. Each source folder gets a **Media Pipeline Originals** folder with the originals
+from that run. If cleaning fails or the new name is already taken, the original stays in place
+and Media Pipeline lists the file in the results. Standalone audio has no cleaning preset.
+
+If the action is missing after installing the app, open Media Pipeline once. You can enable
+the action under **System Settings → Keyboard → Keyboard Shortcuts → Services**.
+
 ## Saved media
 
 Open **Saved Media** and choose **Save Media…** to keep images or videos in the app's library.

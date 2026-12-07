@@ -6,9 +6,9 @@ namespace MediaPipeline.Core.Configuration;
 
 public static class PipelineConfigurationLoader
 {
-    public static PipelineConfiguration Load(string path)
+    public static PipelineConfiguration Load(string path, bool includeDisabledPresets = false)
     {
-        var configuration = Resolve(IniDocument.Load(path));
+        var configuration = Resolve(IniDocument.Load(path), includeDisabledPresets);
         if (Path.IsPathRooted(configuration.PipelineRoot) ||
             configuration.PipelineRoot == "~" ||
             configuration.PipelineRoot.StartsWith("~/", StringComparison.Ordinal) ||
@@ -24,7 +24,7 @@ public static class PipelineConfigurationLoader
         };
     }
 
-    public static PipelineConfiguration Resolve(IniDocument document)
+    public static PipelineConfiguration Resolve(IniDocument document, bool includeDisabledPresets = false)
     {
         var warnings = new List<string>();
         var globals = new ValueReader(document.Globals, "global configuration", warnings);
@@ -129,7 +129,7 @@ public static class PipelineConfigurationLoader
 
         var presets = presetSections
             .Select(pair => ResolvePreset(pair.Key, pair.Value, video, images, warnings))
-            .Where(preset => preset.Enabled)
+            .Where(preset => preset.Enabled || includeDisabledPresets)
             .ToArray();
 
         return new PipelineConfiguration

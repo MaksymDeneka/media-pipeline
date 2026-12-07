@@ -13,6 +13,7 @@ public sealed record MediaInfo
     public string? CodecName { get; init; }
     public string? MajorBrand { get; init; }
     public bool HasTileGrid { get; init; }
+    public bool IsAudioWithCoverArt { get; init; }
     public bool IsHeif => MajorBrand?.Trim().ToLowerInvariant() is
         "heic" or "heix" or "hevc" or "hevx" or "heim" or "heis" or "mif1" or "msf1";
     public double? FrameCount { get; init; }
@@ -78,15 +79,23 @@ public sealed class MediaProbe(Toolchain tools)
             var root = document.RootElement;
 
             JsonElement? videoStream = null;
+            var hasAudio = false;
+            var hasNonCoverVideo = false;
             if (root.TryGetProperty("streams", out var streams) &&
                 streams.ValueKind == JsonValueKind.Array)
             {
                 foreach (var stream in streams.EnumerateArray())
                 {
-                    if (ReadString(stream, "codec_type") == "video")
+                    var type = ReadString(stream, "codec_type");
+                    if (type == "audio")
                     {
-                        videoStream = stream;
-                        break;
+                        hasAudio = true;
+                    }
+                    else if (type == "video")
+                    {
+                        videoStream ??= stream;
+                        hasNonCoverVideo |= !stream.TryGetProperty("disposition", out var disposition) ||
+                            ReadInt(disposition, "attached_pic") != 1;
                     }
                 }
             }
@@ -149,6 +158,7 @@ public sealed class MediaProbe(Toolchain tools)
                 CodecName = codecName,
                 MajorBrand = majorBrand,
                 HasTileGrid = hasTileGrid,
+                IsAudioWithCoverArt = hasAudio && videoStream.HasValue && !hasNonCoverVideo,
                 FrameCount = frameCount,
                 RotationDegrees = rotation,
                 PixelFormat = videoStream.HasValue ? ReadString(videoStream.Value, "pix_fmt") : null,
@@ -163,7 +173,7 @@ public sealed class MediaProbe(Toolchain tools)
     private async Task<string> DiscoverStreamEntriesAsync(CancellationToken cancellationToken)
     {
         var result = await ProcessRunner.RunAsync(tools.FFprobe, ["-v", "error", "-sections"], cancellationToken);
-        var entries = "stream=codec_type,codec_name,width,height,duration,nb_frames,pix_fmt,color_space,color_transfer,color_primaries,color_range:stream_tags=rotate:stream_side_data=rotation:format=duration,format_name:format_tags=major_brand";
+        var entries = "stream=codec_type,codec_name,width,height,duration,nb_frames,pix_fmt,color_space,color_transfer,color_primaries,color_range:stream_disposition=attached_pic:stream_tags=rotate:stream_side_data=rotation:format=duration,format_name:format_tags=major_brand";
         if (!result.Succeeded)
         {
             return entries;

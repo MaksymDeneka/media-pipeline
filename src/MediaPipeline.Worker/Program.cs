@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using MediaPipeline.Core.Configuration;
 using MediaPipeline.Core.IO;
@@ -35,6 +36,7 @@ internal static class Program
                 "stop" => Stop(configPath),
                 "requeue" => Requeue(configPath, args),
                 "queue-media" => QueueMedia(configPath, args),
+                "clean-media" => await CleanMediaAsync(configPath, args),
                 "archive" => await ArchiveAsync(configPath, args),
                 "upload" => await UploadAsync(configPath, args),
                 "upload-all" => await UploadAllAsync(configPath, args),
@@ -357,6 +359,53 @@ internal static class Program
         return 0;
     }
 
+    private static async Task<int> CleanMediaAsync(string configPath, string[] args)
+    {
+        var selectionPath = RequiredOption(args, "--selection");
+        string[]? selection;
+        try
+        {
+            selection = JsonSerializer.Deserialize<string[]>(await File.ReadAllTextAsync(selectionPath));
+        }
+        catch (JsonException exception)
+        {
+            throw new ArgumentException("The media selection must be a JSON array of file paths.", exception);
+        }
+        if (selection is null || selection.Any(string.IsNullOrWhiteSpace))
+        {
+            throw new ArgumentException("The media selection must contain file paths.");
+        }
+
+        if (!HasFlag(args, "--apply"))
+        {
+            Console.WriteLine(JsonSerializer.Serialize(InPlaceMediaCleaner.Plan(selection), JsonOptions));
+            return 0;
+        }
+
+        using var cancellation = new CancellationTokenSource();
+        using var interrupt = OperatingSystem.IsWindows() ? null :
+            PosixSignalRegistration.Create(PosixSignal.SIGINT, context =>
+            {
+                context.Cancel = true;
+                cancellation.Cancel();
+            });
+
+        try
+        {
+            var configuration = PipelineConfigurationLoader.Load(configPath, includeDisabledPresets: true);
+            var tools = Toolchain.Discover();
+            var encoder = await VideoEncoderSelector.SelectAsync(tools, configuration.Video, cancellation.Token);
+            var cleaner = new InPlaceMediaCleaner(new FfmpegEngine(tools, encoder), configuration);
+            var result = await cleaner.CleanAsync(selection, cancellation.Token);
+            Console.WriteLine(JsonSerializer.Serialize(result, JsonOptions));
+            return 0;
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            return 130;
+        }
+    }
+
     private static async Task<WorkerContext> CreateContextAsync(string configPath)
     {
         var (configuration, paths) = LoadBaseContext(configPath);
@@ -484,6 +533,7 @@ internal static class Program
         Console.WriteLine("  media-pipeline-worker stop [--config <path>]");
         Console.WriteLine("  media-pipeline-worker requeue --preset <name> --workspace <name>");
         Console.WriteLine("  media-pipeline-worker queue-media --file <path> --copies <count> --preset <name> --workspace <name>");
+        Console.WriteLine("  media-pipeline-worker clean-media --selection <JSON file> [--apply]");
         Console.WriteLine("  media-pipeline-worker archive --preset <name> --workspace <name> --output <path>...");
         Console.WriteLine("  media-pipeline-worker upload --file <path> [--workspace <name>] [--json]");
         Console.WriteLine("  media-pipeline-worker upload-all [--workspace <name>] [--json]");
