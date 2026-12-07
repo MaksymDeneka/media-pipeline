@@ -31,19 +31,20 @@ HDR pixels as SDR. The worker prefers Homebrew's `ffmpeg-full`, which includes t
 
 ## Clean media in Finder
 
-Right-click a folder or selected files in Finder and choose **Services → Clean Media in Place**.
-Confirm once to run **Image Clean** on supported images and **Video Clean** on supported videos.
-Folders contribute their visible files at the top level. The action uses the preset settings
-saved in Media Pipeline, including when a preset's folder watcher is disabled.
+Right-click a folder or selected files in Finder and choose **Quick Actions → Clean Media in Place**.
+The action runs the saved **Image Clean** and **Video Clean** presets on supported images and
+videos. It reads visible files directly inside selected folders. It also works when a preset's
+folder watcher is disabled.
 
-The cleaned files keep their names when the format stays the same. If the preset changes the
-format, the file keeps its base name and gets the new extension, such as `clip.mov` becoming
-`clip.mp4`. Each source folder gets a **Media Pipeline Originals** folder with the originals
-from that run. If cleaning fails or the new name is already taken, the original stays in place
-and Media Pipeline lists the file in the results. Standalone audio has no cleaning preset.
+Each cleaned file gets the pipeline's usual `IMG_####` name and output extension in the source
+folder. The action removes the source after the worker has written and validated its replacement.
+It runs without Media Pipeline dialogs and keeps no backup copies on success. It skips images
+whose animation would be lost and files that changed after the action started. The run summary
+and any errors go to
+`~/Library/Logs/Media Pipeline/Finder Quick Action.log`.
 
-If the action is missing after installing the app, open Media Pipeline once. You can enable
-the action under **System Settings → Keyboard → Keyboard Shortcuts → Services**.
+After installing the app in Applications, run `zsh tools/Install-MacFinderAction.sh` once to add
+the Finder action to your account. Finder's **Quick Actions → Customize…** lists actions you can enable.
 
 ## Saved media
 

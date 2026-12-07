@@ -361,6 +361,56 @@ internal static class Program
 
     private static async Task<int> CleanMediaAsync(string configPath, string[] args)
     {
+        var separator = Array.IndexOf(args, "--");
+        var apply = separator >= 0 || HasFlag(args, "--apply");
+
+        using var cancellation = new CancellationTokenSource();
+        using var interrupt = OperatingSystem.IsWindows() ? null :
+            PosixSignalRegistration.Create(PosixSignal.SIGINT, context =>
+            {
+                context.Cancel = true;
+                cancellation.Cancel();
+            });
+
+        try
+        {
+            var selection = separator >= 0 ? args[(separator + 1)..] : await ReadMediaSelectionAsync(args);
+            var localData = Environment.GetFolderPath(
+                Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify);
+            using var cleanLock = apply
+                ? WorkerLock.TryAcquire(Path.Combine(localData, "Media Pipeline", "finder-clean.lock"))
+                    ?? throw new IOException("Another Finder clean is already running.")
+                : null;
+            var plan = await InPlaceMediaCleaner.PlanAsync(
+                selection, expandFolders: separator >= 0 || !apply, cancellationToken: cancellation.Token);
+            if (!apply)
+            {
+                Console.WriteLine(JsonSerializer.Serialize(
+                    new { Files = plan.Files.Select(file => file.Path), plan.Failures }, JsonOptions));
+                return 0;
+            }
+            if (plan.Files.Count == 0)
+            {
+                Console.WriteLine(JsonSerializer.Serialize(new MediaCleanResult(0, plan.Failures), JsonOptions));
+                return 0;
+            }
+            var configuration = PipelineConfigurationLoader.Load(configPath, includeDisabledPresets: true);
+            var tools = Toolchain.Discover();
+            var encoder = await VideoEncoderSelector.SelectAsync(tools, configuration.Video, cancellation.Token);
+            var cleaner = new InPlaceMediaCleaner(new FfmpegEngine(tools, encoder), configuration);
+            var result = await cleaner.CleanAsync(plan.Files, cancellation.Token);
+            Console.WriteLine(JsonSerializer.Serialize(
+                result with { Failures = [.. plan.Failures, .. result.Failures] }, JsonOptions));
+            return 0;
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            return 130;
+        }
+    }
+
+    private static async Task<string[]> ReadMediaSelectionAsync(string[] args)
+    {
         var selectionPath = RequiredOption(args, "--selection");
         string[]? selection;
         try
@@ -375,35 +425,7 @@ internal static class Program
         {
             throw new ArgumentException("The media selection must contain file paths.");
         }
-
-        if (!HasFlag(args, "--apply"))
-        {
-            Console.WriteLine(JsonSerializer.Serialize(InPlaceMediaCleaner.Plan(selection), JsonOptions));
-            return 0;
-        }
-
-        using var cancellation = new CancellationTokenSource();
-        using var interrupt = OperatingSystem.IsWindows() ? null :
-            PosixSignalRegistration.Create(PosixSignal.SIGINT, context =>
-            {
-                context.Cancel = true;
-                cancellation.Cancel();
-            });
-
-        try
-        {
-            var configuration = PipelineConfigurationLoader.Load(configPath, includeDisabledPresets: true);
-            var tools = Toolchain.Discover();
-            var encoder = await VideoEncoderSelector.SelectAsync(tools, configuration.Video, cancellation.Token);
-            var cleaner = new InPlaceMediaCleaner(new FfmpegEngine(tools, encoder), configuration);
-            var result = await cleaner.CleanAsync(selection, cancellation.Token);
-            Console.WriteLine(JsonSerializer.Serialize(result, JsonOptions));
-            return 0;
-        }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
-        {
-            return 130;
-        }
+        return selection;
     }
 
     private static async Task<WorkerContext> CreateContextAsync(string configPath)
@@ -459,6 +481,7 @@ internal static class Program
     {
         for (var index = 0; index < args.Length; index++)
         {
+            if (args[index] == "--") { break; }
             if (!args[index].Equals("--config", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
@@ -534,6 +557,7 @@ internal static class Program
         Console.WriteLine("  media-pipeline-worker requeue --preset <name> --workspace <name>");
         Console.WriteLine("  media-pipeline-worker queue-media --file <path> --copies <count> --preset <name> --workspace <name>");
         Console.WriteLine("  media-pipeline-worker clean-media --selection <JSON file> [--apply]");
+        Console.WriteLine("  media-pipeline-worker clean-media [--config <path>] -- <file or folder>...");
         Console.WriteLine("  media-pipeline-worker archive --preset <name> --workspace <name> --output <path>...");
         Console.WriteLine("  media-pipeline-worker upload --file <path> [--workspace <name>] [--json]");
         Console.WriteLine("  media-pipeline-worker upload-all [--workspace <name>] [--json]");

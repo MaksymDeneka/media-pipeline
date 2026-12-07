@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>AMApplicationBuild</key>
+    <string>534</string>
+    <key>AMApplicationVersion</key>
+    <string>2.10</string>
+    <key>AMDocumentVersion</key>
+    <string>2</string>
+    <key>actions</key>
+    <array>
+        <dict>
+            <key>action</key>
+            <dict>
+                <key>ActionBundlePath</key>
+                <string>/System/Library/Automator/Run Shell Script.action</string>
+                <key>ActionName</key>
+                <string>Run Shell Script</string>
+                <key>BundleIdentifier</key>
+                <string>com.apple.RunShellScript</string>
+                <key>CFBundleVersion</key>
+                <string>2.0.3</string>
+                <key>Class Name</key>
+                <string>RunShellScriptAction</string>
+                <key>UUID</key>
+                <string>B06DF43A-2DF3-484C-8D93-EFDE59A3B9FA</string>
+                <key>InputUUID</key>
+                <string>E01DD2A2-4644-426F-97C1-706D37C1D93A</string>
+                <key>OutputUUID</key>
+                <string>F8665737-BCA2-41E3-AD94-D8BA4DD14D2C</string>
+                <key>ActionParameters</key>
+                <dict>
+                    <key>CheckedForUserDefaultShell</key>
+                    <true/>
+                    <key>inputMethod</key>
+                    <integer>1</integer>
+                    <key>shell</key>
+                    <string>/bin/sh</string>
+                    <key>source</key>
+                    <string></string>
+                    <key>COMMAND_STRING</key>
+                    <string>#!/bin/sh
+[ "$#" -gt 0 ] || exit 0
+umask 077
+resources="/Applications/Media Pipeline.app/Contents/Resources"
+logs="$HOME/Library/Logs/Media Pipeline"
+config="$HOME/Library/Application Support/Media Pipeline/config.ini"
+if [ ! -f "$config" ]; then config="$resources/default-config.ini"; fi
+mkdir -p "$logs" 2&gt;/dev/null || exit 0
+{
+    /bin/date '+%Y-%m-%d %H:%M:%S'
+    "/Applications/Media Pipeline.app/Contents/Helpers/media-pipeline-worker" clean-media --config "$config" -- "$@"
+} &gt;&gt; "$logs/Finder Quick Action.log" 2&gt;&amp;1
+exit 0
+</string>
+                </dict>
+                <key>ShowWhenRun</key>
+                <false/>
+            </dict>
+            <key>isViewVisible</key>
+            <true/>
+        </dict>
+    </array>
+    <key>connectors</key>
+    <dict/>
+    <key>workflowMetaData</key>
+    <dict>
+        <key>applicationBundleID</key>
+        <string>com.apple.finder</string>
+        <key>applicationBundleIDsByPath</key>
+        <dict>
+            <key>/System/Library/CoreServices/Finder.app</key>
+            <string>com.apple.finder</string>
+        </dict>
+        <key>applicationPath</key>
+        <string>/System/Library/CoreServices/Finder.app</string>
+        <key>applicationPaths</key>
+        <array>
+            <string>/System/Library/CoreServices/Finder.app</string>
+        </array>
+        <key>inputTypeIdentifier</key>
+        <string>com.apple.Automator.fileSystemObject</string>
+        <key>outputTypeIdentifier</key>
+        <string>com.apple.Automator.nothing</string>
+        <key>presentationMode</key>
+        <integer>15</integer>
+        <key>processesInput</key>
+        <false/>
+        <key>serviceApplicationBundleID</key>
+        <string>com.apple.finder</string>
+        <key>serviceApplicationPath</key>
+        <string>/System/Library/CoreServices/Finder.app</string>
+        <key>serviceInputTypeIdentifier</key>
+        <string>com.apple.Automator.fileSystemObject</string>
+        <key>serviceOutputTypeIdentifier</key>
+        <string>com.apple.Automator.nothing</string>
+        <key>serviceProcessesInput</key>
+        <false/>
+        <key>systemImageName</key>
+        <string>NSActionTemplate</string>
+        <key>useAutomaticInputType</key>
+        <false/>
+        <key>workflowTypeIdentifier</key>
+        <string>com.apple.Automator.servicesMenu</string>
+    </dict>
+</dict>
+</plist>

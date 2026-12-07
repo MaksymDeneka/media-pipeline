@@ -83,70 +83,93 @@ internal static class Program
     {
         Section("Clean mixed Finder selection in place");
         var folder = Directory.CreateDirectory(Path.Combine(root, "Finder selection")).FullName;
-        var nested = Directory.CreateDirectory(Path.Combine(folder, "nested")).FullName;
+        var nested = Directory.CreateDirectory(Path.Combine(folder, "Media Pipeline Originals earlier run")).FullName;
         var jpeg = Path.Combine(folder, "Portrait.JPEG");
         var png = Path.Combine(folder, "Graphic.png");
         var mov = Path.Combine(folder, "Clip.MOV");
-        var mp4 = Path.ChangeExtension(mov, ".mp4");
-        var collision = Path.Combine(folder, "Collision.mov");
-        var existing = Path.ChangeExtension(collision, ".mp4");
+        var secondVideo = Path.Combine(folder, "Clip.mp4");
+        var existing = Path.Combine(folder, "IMG_1234.MP4");
         var audioAsMp4 = Path.Combine(folder, "No video.mp4");
         var audio = Path.ChangeExtension(audioAsMp4, ".m4a");
+        var animation = Path.Combine(folder, "Animation.png");
+        var replaced = Path.Combine(folder, "Replaced.jpg");
+        var replacedWhilePlanning = Path.Combine(folder, "While planning.jpg");
         var invalid = Path.Combine(folder, "Broken.jpg");
         var notes = Path.Combine(folder, "Notes.txt");
         var nestedImage = Path.Combine(nested, "Original.jpg");
         File.Copy(image, jpeg);
+        File.Copy(image, replaced);
+        File.Copy(image, replacedWhilePlanning);
         File.Copy(image, nestedImage);
         File.WriteAllText(invalid, "not an image");
         File.WriteAllText(notes, "not media");
         await RunRequiredAsync(tools.FFmpeg, ["-v", "error", "-i", image, "-frames:v", "1", png]);
         await RunRequiredAsync(tools.FFmpeg, ["-v", "error", "-i", video, "-c", "copy", mov]);
         await RunRequiredAsync(tools.FFmpeg,
+            ["-v", "error", "-f", "lavfi", "-i", "testsrc=size=128x128:rate=2",
+             "-frames:v", "2", "-f", "apng", animation]);
+        await RunRequiredAsync(tools.FFmpeg,
             ["-v", "error", "-f", "lavfi", "-i", "sine=duration=1", "-i", image,
              "-map", "0:a", "-map", "1:v", "-c:a", "aac", "-c:v", "copy", "-disposition:v", "attached_pic", audioAsMp4]);
         File.Copy(audioAsMp4, audio);
-        File.Copy(mov, collision);
+        File.Copy(video, secondVideo);
         if (!OperatingSystem.IsWindows())
         {
             File.CreateSymbolicLink(Path.Combine(folder, "Link.jpg"), image);
         }
 
-        var originalHashes = new[] { jpeg, png, mov }.ToDictionary(path => path, MediaTransformSeed.HashFile);
         var audioHash = MediaTransformSeed.HashFile(audioAsMp4);
-        var plan = InPlaceMediaCleaner.Plan([folder, jpeg]);
+        var animationHash = MediaTransformSeed.HashFile(animation);
+        var plan = await InPlaceMediaCleaner.PlanAsync(SelectionWithReplacement());
         Check("deduplicates the selection and skips links, subfolders, and known audio files",
-            plan.Failures.Count == 0 && plan.Files.ToHashSet().SetEquals([jpeg, png, mov, collision, invalid, audioAsMp4]),
+            plan.Files.Select(file => file.Path).ToHashSet()
+                .SetEquals([jpeg, png, mov, secondVideo, invalid, audioAsMp4, animation, replaced]),
             string.Join(", ", plan.Files));
+        Check("keeps replacements that arrived before content hashing out of the plan",
+            plan.Failures.Count == 1 && plan.Failures[0].Path == replacedWhilePlanning &&
+            MediaTransformSeed.HashFile(replacedWhilePlanning) == MediaTransformSeed.HashFile(png), replacedWhilePlanning);
 
-        // A file that appears after confirmation must neither be cleaned nor overwritten.
+        // A new file or a replacement that arrives during a batch was not selected.
         File.Copy(video, existing);
+        File.Copy(png, replaced, overwrite: true);
         var result = await new InPlaceMediaCleaner(engine, configuration).CleanAsync(plan.Files);
-        Check("cleans three files and reports corrupt, conflicting, and unsupported originals",
-            result.Cleaned == 3 &&
-            result.Failures.Select(failure => failure.Path).ToHashSet().SetEquals([invalid, collision, audioAsMp4]),
+        Check("cleans four files and reports corrupt, unsupported, or replaced originals",
+            result.Cleaned == 4 &&
+            result.Failures.Select(failure => failure.Path).ToHashSet()
+                .SetEquals([invalid, audioAsMp4, animation, replaced]),
             string.Join(", ", result.Failures.Select(failure => failure.Error)));
         Check("never uses embedded audio cover art as a video track",
             result.Failures.Any(failure => failure.Path == audioAsMp4 && failure.Error.Contains("Standalone audio")) &&
             MediaTransformSeed.HashFile(audioAsMp4) == audioHash && MediaTransformSeed.HashFile(audio) == audioHash, audioAsMp4);
-        Check("preserves image filenames and gives the cleaned MOV its new extension",
-            File.Exists(jpeg) && File.Exists(png) && File.Exists(mp4) && !File.Exists(mov), folder);
-        Check("cleans the image and video bytes",
-            File.Exists(jpeg) && File.Exists(png) && File.Exists(mp4) &&
-            MediaTransformSeed.HashFile(jpeg) != originalHashes[jpeg] &&
-            MediaTransformSeed.HashFile(png) != originalHashes[png] &&
-            MediaTransformSeed.HashFile(mp4) != originalHashes[mov], folder);
-        Check("retains byte-identical originals next to the cleaned files",
-            result.OriginalFolders.Count == 1 && originalHashes.All(original =>
-            {
-                var backup = Path.Combine(result.OriginalFolders[0], Path.GetFileName(original.Key));
-                return File.Exists(backup) && MediaTransformSeed.HashFile(backup) == original.Value;
-            }), string.Join(", ", result.OriginalFolders));
+        Check("leaves animated images and later replacements intact",
+            result.Failures.Any(failure => failure.Path == animation && failure.Error.Contains("animation")) &&
+            result.Failures.Any(failure => failure.Path == replaced && failure.Error.Contains("changed")) &&
+            MediaTransformSeed.HashFile(animation) == animationHash &&
+            MediaTransformSeed.HashFile(replaced) == plan.Files.Single(file => file.Path == png).Hash, folder);
+        var generated = Directory.GetFiles(folder, "IMG_*")
+            .Where(path => path != existing)
+            .Select(Path.GetFileName)
+            .ToArray();
+        Check("uses the pipeline's output names and formats in the source folder",
+            generated.Length == 4 &&
+            generated.All(name => System.Text.RegularExpressions.Regex.IsMatch(name!, @"^IMG_[0-9]{4}\.(JPG|PNG|MP4)$")) &&
+            generated.Select(Path.GetExtension).Order().SequenceEqual([".JPG", ".MP4", ".MP4", ".PNG"]),
+            string.Join(", ", generated));
+        Check("retires originals after publishing cleaned files",
+            new[] { jpeg, png, mov, secondVideo }.All(path => !File.Exists(path)), folder);
         Check("leaves failed, nested, and newly added files unchanged",
             File.ReadAllText(invalid) == "not an image" && File.ReadAllText(notes) == "not media" &&
-            MediaTransformSeed.HashFile(collision) == originalHashes[mov] &&
             MediaTransformSeed.HashFile(existing) == MediaTransformSeed.HashFile(video) &&
             MediaTransformSeed.HashFile(nestedImage) == MediaTransformSeed.HashFile(image), folder);
-        Check("removes staging folders", Directory.GetDirectories(folder, ".media-pipeline-*").Length == 0, folder);
+        Check("leaves no backups or staging folders", Directory.GetDirectories(folder).SequenceEqual([nested]), folder);
+
+        IEnumerable<string> SelectionWithReplacement()
+        {
+            yield return replacedWhilePlanning;
+            File.Copy(png, replacedWhilePlanning, overwrite: true);
+            yield return folder;
+            yield return jpeg;
+        }
     }
 
     private static async Task VerifyMediaRequestsAsync(
