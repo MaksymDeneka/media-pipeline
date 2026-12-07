@@ -92,10 +92,18 @@ struct SavedMediaSelfTest {
         try store.save(pair)
         let reopened = ProfilePairStore(file: file)
         check(reopened.pairs == [pair], "keeps the selected avatar and banner after reload even with identical filenames")
+        check(reopened.pairs(in: SavedMediaCollection.library.id, collections: library.collections) == [pair],
+              "profile pairs saved before tabs appear in Library")
 
-        let edited = ProfilePair(id: pair.id, name: "Work", avatarID: banner.id, bannerID: avatar.id)
+        let tab = try library.createCollection(named: "Profiles")
+        let edited = ProfilePair(id: pair.id, name: "Work", avatarID: banner.id, bannerID: avatar.id, collectionID: tab.id)
         try reopened.save(edited)
-        check(ProfilePairStore(file: file).pairs == [edited], "editing updates the existing pair")
+        let moved = ProfilePairStore(file: file)
+        check(moved.pairs(in: tab.id, collections: library.collections) == [edited]
+                && moved.pairs(in: SavedMediaCollection.library.id, collections: library.collections).isEmpty,
+              "editing and moving a pair updates its shared tab after reload")
+        check(moved.pairs(in: SavedMediaCollection.library.id, collections: [.library]) == [edited],
+              "pairs whose tab is unavailable can still be found in Library")
         try reopened.remove(edited)
         check(ProfilePairStore(file: file).pairs.isEmpty, "removing a pair persists")
         check(Set(library.items.map(\.id)) == [avatar.id, banner.id] && [avatar, banner].allSatisfy {

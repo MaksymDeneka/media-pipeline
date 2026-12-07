@@ -92,11 +92,12 @@ struct MediaThumbnail: View {
     let url: URL
     let isImage: Bool
     var size: Size = .list
+    var displayWidth: CGFloat? = nil
     @Environment(\.displayScale) private var displayScale
     @State private var image: NSImage?
 
     var body: some View {
-        let maxPixelSize = size == .list ? 144 : Int(size.pixelSize * displayScale)
+        let maxPixelSize = size == .list ? 144 : Int((displayWidth ?? size.pixelSize) * displayScale)
         let request = MediaThumbnailLoader.Request(url: url, maxPixelSize: maxPixelSize)
         Color.black.opacity(0.2)
             .frame(width: size == .list ? 72 : nil, height: size.height)
