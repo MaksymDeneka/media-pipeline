@@ -16,6 +16,7 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
 plutil -lint "$app/Contents/Info.plist"
+test "$(/usr/libexec/PlistBuddy -c 'Print :NSServices:0:NSMessage' "$app/Contents/Info.plist")" = cleanMedia
 codesign --verify --deep --strict --verbose=2 "$app"
 test -x "$main"
 test -x "$worker"

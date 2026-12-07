@@ -10,7 +10,10 @@ public sealed record PreparedSource(
     string ProcessingPath,
     string? TemporaryPath,
     string DetectedKind,
-    string SourceHash);
+    string SourceHash)
+{
+    public bool IsAudioWithCoverArt { get; init; }
+}
 
 public sealed record CreatedVariant(
     string Path,
@@ -42,11 +45,15 @@ public sealed class FfmpegEngine(
     public VideoEncoder Encoder { get; } = encoder;
     public bool IsVideoToolbox => Encoder.Name == "h264_videotoolbox";
 
-    public async Task<PreparedSource> PrepareAsync(
+    public Task<PreparedSource> PrepareAsync(
         PresetOptions preset,
         LanePaths lane,
         string sourcePath,
         MediaKind kind,
+        CancellationToken cancellationToken = default) => PrepareAsync(sourcePath, cancellationToken);
+
+    public async Task<PreparedSource> PrepareAsync(
+        string sourcePath,
         CancellationToken cancellationToken = default)
     {
         // Heatup validateRetainedMediaSource: probe + hash happen in parallel,
@@ -212,7 +219,10 @@ public sealed class FfmpegEngine(
                 ["-v", "error", "-i", normalizedPath ?? sourcePath, "-map", "0:v:0", "-frames:v", "1", "-f", "null", "-"],
                 cancellationToken);
 
-            return new PreparedSource(sourcePath, normalizedPath ?? sourcePath, normalizedPath, detectedKind, sourceHash);
+            return new PreparedSource(sourcePath, normalizedPath ?? sourcePath, normalizedPath, detectedKind, sourceHash)
+            {
+                IsAudioWithCoverArt = info.IsAudioWithCoverArt,
+            };
         }
         catch (OperationCanceledException exception) when (!outerToken.IsCancellationRequested)
         {

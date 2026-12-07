@@ -198,6 +198,13 @@ internal static class Program
             $"{preset.VideoCopies}/{preset.ImageCopies}");
         Check("reports invalid configuration", configuration.Warnings.Count >= 1,
             configuration.Warnings.Count);
+        var manualConfigPath = Path.Combine(root, "manual-clean.ini");
+        File.WriteAllLines(manualConfigPath, ["[preset image-clean]", "Enabled = false", "EnhancedVariation = true"]);
+        Check("the watcher still skips disabled presets",
+            PipelineConfigurationLoader.Load(manualConfigPath).Presets.Count == 0, manualConfigPath);
+        var manualPreset = PipelineConfigurationLoader.Load(manualConfigPath, includeDisabledPresets: true).Presets.Single();
+        Check("manual cleaning can load saved settings from a disabled watcher preset",
+            !manualPreset.Enabled && manualPreset.EnhancedVariation, manualPreset);
         Check("reads a quoted value before its trailing comment",
             IniDocument.CleanValue("\"/Users/me/Media #1\" ; keep this note") ==
             "/Users/me/Media #1",

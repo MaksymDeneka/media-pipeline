@@ -47,6 +47,7 @@ internal static class Program
 
             await worker.RunOnceAsync(assumeStable: true);
             await VerifyAsync(paths, tools);
+            await VerifyInPlaceCleaningAsync(root, tools, configuration, engine, image, video);
             await VerifyMediaRequestsAsync(root, tools, encoder, image, video);
             await VerifySizeCapKeepsPresetWidthAsync(root, configuration, engine);
             await VerifyLowBitrateVideoQualityAsync(root, tools, configuration);
@@ -74,6 +75,78 @@ internal static class Program
             ? "MEDIA PIPELINE INTEGRATION SELF-TEST OK"
             : $"MEDIA PIPELINE INTEGRATION SELF-TEST FAILED: {_failures} check(s)");
         return _failures == 0 ? 0 : 1;
+    }
+
+    private static async Task VerifyInPlaceCleaningAsync(
+        string root, Toolchain tools, PipelineConfiguration configuration, FfmpegEngine engine,
+        string image, string video)
+    {
+        Section("Clean mixed Finder selection in place");
+        var folder = Directory.CreateDirectory(Path.Combine(root, "Finder selection")).FullName;
+        var nested = Directory.CreateDirectory(Path.Combine(folder, "nested")).FullName;
+        var jpeg = Path.Combine(folder, "Portrait.JPEG");
+        var png = Path.Combine(folder, "Graphic.png");
+        var mov = Path.Combine(folder, "Clip.MOV");
+        var mp4 = Path.ChangeExtension(mov, ".mp4");
+        var collision = Path.Combine(folder, "Collision.mov");
+        var existing = Path.ChangeExtension(collision, ".mp4");
+        var audioAsMp4 = Path.Combine(folder, "No video.mp4");
+        var audio = Path.ChangeExtension(audioAsMp4, ".m4a");
+        var invalid = Path.Combine(folder, "Broken.jpg");
+        var notes = Path.Combine(folder, "Notes.txt");
+        var nestedImage = Path.Combine(nested, "Original.jpg");
+        File.Copy(image, jpeg);
+        File.Copy(image, nestedImage);
+        File.WriteAllText(invalid, "not an image");
+        File.WriteAllText(notes, "not media");
+        await RunRequiredAsync(tools.FFmpeg, ["-v", "error", "-i", image, "-frames:v", "1", png]);
+        await RunRequiredAsync(tools.FFmpeg, ["-v", "error", "-i", video, "-c", "copy", mov]);
+        await RunRequiredAsync(tools.FFmpeg,
+            ["-v", "error", "-f", "lavfi", "-i", "sine=duration=1", "-i", image,
+             "-map", "0:a", "-map", "1:v", "-c:a", "aac", "-c:v", "copy", "-disposition:v", "attached_pic", audioAsMp4]);
+        File.Copy(audioAsMp4, audio);
+        File.Copy(mov, collision);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.CreateSymbolicLink(Path.Combine(folder, "Link.jpg"), image);
+        }
+
+        var originalHashes = new[] { jpeg, png, mov }.ToDictionary(path => path, MediaTransformSeed.HashFile);
+        var audioHash = MediaTransformSeed.HashFile(audioAsMp4);
+        var plan = InPlaceMediaCleaner.Plan([folder, jpeg]);
+        Check("deduplicates the selection and skips links, subfolders, and known audio files",
+            plan.Failures.Count == 0 && plan.Files.ToHashSet().SetEquals([jpeg, png, mov, collision, invalid, audioAsMp4]),
+            string.Join(", ", plan.Files));
+
+        // A file that appears after confirmation must neither be cleaned nor overwritten.
+        File.Copy(video, existing);
+        var result = await new InPlaceMediaCleaner(engine, configuration).CleanAsync(plan.Files);
+        Check("cleans three files and reports corrupt, conflicting, and unsupported originals",
+            result.Cleaned == 3 &&
+            result.Failures.Select(failure => failure.Path).ToHashSet().SetEquals([invalid, collision, audioAsMp4]),
+            string.Join(", ", result.Failures.Select(failure => failure.Error)));
+        Check("never uses embedded audio cover art as a video track",
+            result.Failures.Any(failure => failure.Path == audioAsMp4 && failure.Error.Contains("Standalone audio")) &&
+            MediaTransformSeed.HashFile(audioAsMp4) == audioHash && MediaTransformSeed.HashFile(audio) == audioHash, audioAsMp4);
+        Check("preserves image filenames and gives the cleaned MOV its new extension",
+            File.Exists(jpeg) && File.Exists(png) && File.Exists(mp4) && !File.Exists(mov), folder);
+        Check("cleans the image and video bytes",
+            File.Exists(jpeg) && File.Exists(png) && File.Exists(mp4) &&
+            MediaTransformSeed.HashFile(jpeg) != originalHashes[jpeg] &&
+            MediaTransformSeed.HashFile(png) != originalHashes[png] &&
+            MediaTransformSeed.HashFile(mp4) != originalHashes[mov], folder);
+        Check("retains byte-identical originals next to the cleaned files",
+            result.OriginalFolders.Count == 1 && originalHashes.All(original =>
+            {
+                var backup = Path.Combine(result.OriginalFolders[0], Path.GetFileName(original.Key));
+                return File.Exists(backup) && MediaTransformSeed.HashFile(backup) == original.Value;
+            }), string.Join(", ", result.OriginalFolders));
+        Check("leaves failed, nested, and newly added files unchanged",
+            File.ReadAllText(invalid) == "not an image" && File.ReadAllText(notes) == "not media" &&
+            MediaTransformSeed.HashFile(collision) == originalHashes[mov] &&
+            MediaTransformSeed.HashFile(existing) == MediaTransformSeed.HashFile(video) &&
+            MediaTransformSeed.HashFile(nestedImage) == MediaTransformSeed.HashFile(image), folder);
+        Check("removes staging folders", Directory.GetDirectories(folder, ".media-pipeline-*").Length == 0, folder);
     }
 
     private static async Task VerifyMediaRequestsAsync(

@@ -70,13 +70,19 @@ struct MediaPipelineApp: App {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var model: AppModel?
+    private let finderMedia = FinderMediaService()
     private var terminationTask: Task<Void, Never>?
 
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.servicesProvider = finderMedia
+        NSUpdateDynamicServices()
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let model else { return .terminateNow }
         if terminationTask == nil {
             terminationTask = Task {
-                await model.shutdown()
+                await finderMedia.shutdown()
+                await model?.shutdown()
                 sender.reply(toApplicationShouldTerminate: true)
             }
         }
