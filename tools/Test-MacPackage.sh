@@ -52,4 +52,15 @@ if [[ "$request_count" != "1" ]]; then
     echo "The bundled worker did not persist the media request."
     exit 1
 fi
+
+cleanup_folder="$scratch/Finder selection"
+mkdir "$cleanup_folder"
+sips -s format png "$app/Contents/Resources/AppIcon.icns" --out "$cleanup_folder/Source.png" >/dev/null
+"$worker" clean-media --config "$scratch/config.ini" -- "$cleanup_folder"
+outputs=("$cleanup_folder"/IMG_[0-9][0-9][0-9][0-9].PNG(N.))
+if (( ${#outputs} != 1 )) || [[ ! -s "${outputs[1]}" ]] || \
+    [[ "$(find "$cleanup_folder" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" != 1 ]]; then
+    echo "Finder cleanup must leave exactly one cleaned image with no source or backup." >&2
+    exit 1
+fi
 echo "macOS package checks passed."

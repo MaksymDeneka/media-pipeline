@@ -46,6 +46,12 @@ and any errors go to
 After installing the app in Applications, run `zsh tools/Install-MacFinderAction.sh` once to add
 the Finder action to your account. Finder's **Quick Actions → Customize…** lists actions you can enable.
 
+The workflow in your Services folder supplies the Finder action. Current dev builds have no
+Finder service of their own. A dev bundle built before the standalone workflow can still add a
+second action that keeps originals. Quit that dev app and run
+`zsh tools/Remove-MacLegacyFinderService.sh "/path/to/old/Media Pipeline.app"` to remove its old
+service and keep the bundle usable. Rebuild dev bundles from current source for future testing.
+
 ## Saved media
 
 Open **Saved Media** and choose **Save Media…** to keep images or videos in the app's library.
