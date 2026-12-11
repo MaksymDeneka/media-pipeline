@@ -37,6 +37,13 @@ for tool in dotnet swift codesign ditto iconutil; do
     fi
 done
 
+app_info="$package_dir/Resources/Info.plist"
+plutil -lint "$app_info"
+if /usr/libexec/PlistBuddy -c 'Print :NSServices' "$app_info" >/dev/null 2>&1; then
+    echo "Finder cleanup belongs in the installed Quick Action. Remove NSServices from the application bundle." >&2
+    exit 1
+fi
+
 dotnet publish "$repo_root/src/MediaPipeline.Worker/MediaPipeline.Worker.csproj" \
     -c Release \
     -r osx-arm64 \
@@ -64,7 +71,7 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources"
 cp "$binary_path/MediaPipelineMac" "$app/Contents/MacOS/MediaPipelineMac"
 cp "$worker_output/media-pipeline-worker" "$app/Contents/Helpers/media-pipeline-worker"
-cp "$package_dir/Resources/Info.plist" "$app/Contents/Info.plist"
+cp "$app_info" "$app/Contents/Info.plist"
 ditto "$package_dir/Resources/Clean Media in Place.workflow" \
     "$app/Contents/Resources/Clean Media in Place.workflow"
 cp "$package_dir/Sources/MediaPipelineMac/Resources/default-config.ini" \
