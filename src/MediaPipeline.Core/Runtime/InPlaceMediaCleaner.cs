@@ -68,10 +68,6 @@ public sealed class InPlaceMediaCleaner(FfmpegEngine engine, PipelineConfigurati
             try
             {
                 RequireRegularMedia(file);
-                if (stamp.Length > MediaTransformPlanner.MaxVideoSourceBytes)
-                {
-                    throw new IOException("The file exceeds the pipeline's media size limit.");
-                }
                 VerifyStamp(file, stamp);
                 var hash = await MediaTransformSeed.HashFileAsync(file, cancellationToken);
                 VerifyStamp(file, stamp);
@@ -159,7 +155,7 @@ public sealed class InPlaceMediaCleaner(FfmpegEngine engine, PipelineConfigurati
     private async Task CleanFileAsync(MediaCleanSource file, string work, CancellationToken cancellationToken)
     {
         var sourcePath = file.Path;
-        var source = await engine.PrepareAsync(sourcePath, cancellationToken);
+        var source = await engine.PrepareForInPlaceCleanAsync(sourcePath, cancellationToken);
         try
         {
             if (source.SourceHash != file.Hash)

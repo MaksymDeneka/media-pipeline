@@ -53,9 +53,20 @@ public sealed class FfmpegEngine(
         MediaKind kind,
         CancellationToken cancellationToken = default) => PrepareAsync(sourcePath, cancellationToken);
 
-    public async Task<PreparedSource> PrepareAsync(
+    public Task<PreparedSource> PrepareAsync(
         string sourcePath,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        PrepareAsync(sourcePath, limitVideoSourceSize: true, cancellationToken);
+
+    internal Task<PreparedSource> PrepareForInPlaceCleanAsync(
+        string sourcePath,
+        CancellationToken cancellationToken) =>
+        PrepareAsync(sourcePath, limitVideoSourceSize: false, cancellationToken);
+
+    private async Task<PreparedSource> PrepareAsync(
+        string sourcePath,
+        bool limitVideoSourceSize,
+        CancellationToken cancellationToken)
     {
         // Heatup validateRetainedMediaSource: probe + hash happen in parallel,
         // enforce kind byte limits + decode dimensions, decode check one frame.
@@ -152,7 +163,7 @@ public sealed class FfmpegEngine(
         }
 
         var limit = detectedKind == "video"
-            ? MediaTransformPlanner.MaxVideoSourceBytes
+            ? (limitVideoSourceSize ? MediaTransformPlanner.MaxVideoSourceBytes : long.MaxValue)
             : MediaTransformPlanner.MaxImageSourceBytes;
         if (byteCount < 1 || byteCount > limit)
         {
