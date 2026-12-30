@@ -34,7 +34,7 @@ HDR pixels as SDR. The worker prefers Homebrew's `ffmpeg-full`, which includes t
 Right-click a folder or selected files in Finder and choose **Quick Actions → Clean Media in Place**.
 The action runs the saved **Image Clean** and **Video Clean** presets on supported images and
 videos. It reads visible files directly inside selected folders. It also works when a preset's
-folder watcher is disabled.
+folder watcher is disabled. Video Clean in Finder accepts videos larger than 2 GiB.
 
 Each cleaned file gets the pipeline's usual `IMG_####` name and output extension in the source
 folder. The action removes the source after the worker has written and validated its replacement.
